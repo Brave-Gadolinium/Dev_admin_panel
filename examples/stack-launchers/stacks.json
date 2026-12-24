@@ -1,0 +1,116 @@
+{
+  "bestportal": {
+    "title": "BestPortal",
+    "root": "D:\\Компания\\BestPortal",
+    "readyPorts": [6345, 6347, 6346],
+    "readyTimeoutSec": 30,
+    "tasks": [
+      {
+        "name": "backend",
+        "cwd": "D:\\Компания\\BestPortal\\backend",
+        "command": "npm run dev"
+      },
+      {
+        "name": "frontend",
+        "cwd": "D:\\Компания\\BestPortal\\frontend",
+        "command": "npm run dev -- --port 6346"
+      }
+    ]
+  },
+  "best-service": {
+    "title": "Best Service ERP",
+    "root": "D:\\Компания\\Big проект\\best-service",
+    "readyPorts": [3003, 3001, 3010, 3006, 3005],
+    "readyTimeoutSec": 25,
+    "prepare": [
+      {
+        "label": "сборка общих пакетов",
+        "cwd": "D:\\Компания\\Big проект\\best-service",
+        "command": "pnpm run build:packages"
+      }
+    ],
+    "tasks": [
+      {
+        "name": "auth",
+        "cwd": "D:\\Компания\\Big проект\\best-service",
+        "command": "pnpm run dev:auth"
+      },
+      {
+        "name": "printChz",
+        "cwd": "D:\\Компания\\Big проект\\best-service",
+        "command": "pnpm run dev:printChz"
+      },
+      {
+        "name": "yandex-market-fbs",
+        "cwd": "D:\\Компания\\Big проект\\best-service",
+        "command": "pnpm run dev:fbs",
+        "env": {
+          "PORT": "3010"
+        }
+      },
+      {
+        "name": "liteyka",
+        "cwd": "D:\\Компания\\Big проект\\best-service",
+        "command": "pnpm run dev:liteyka"
+      },
+      {
+        "name": "frontend",
+        "cwd": "D:\\Компания\\Big проект\\best-service",
+        "command": "pnpm run dev:front",
+        "env": {
+          "NEXT_PUBLIC_YM_URL": "http://127.0.0.1:3010"
+        }
+      }
+    ]
+  },
+  "print-honest-sign": {
+    "title": "Печать «Честный ЗНАК»",
+    "root": "D:\\Компания\\print-honest-sign",
+    "readyPorts": [6501, 6502, 3000],
+    "readyTimeoutSec": 25,
+    "tasks": [
+      {
+        "name": "backend",
+        "cwd": "D:\\Компания\\print-honest-sign\\backend",
+        "command": "node server.js"
+      },
+      {
+        "name": "frontend",
+        "cwd": "D:\\Компания\\print-honest-sign\\frontend",
+        "command": "node_modules\\.bin\\serve.cmd -s build -l 3000"
+      }
+    ]
+  },
+  "crypto-reader": {
+    "title": "Чтение крипто",
+    "root": "C:\\Users\\best_\\Documents\\ChatGPT\\Чтение крипто",
+    "readyPorts": [8765],
+    "readyTimeoutSec": 20,
+    "tasks": [
+      {
+        "name": "simple-web",
+        "cwd": "C:\\Users\\best_\\Documents\\ChatGPT\\Чтение крипто",
+        "command": ".venv\\Scripts\\python.exe -u -m simple"
+      },
+      {
+        "name": "telegram-bot",
+        "cwd": "C:\\Users\\best_\\Documents\\ChatGPT\\Чтение крипто",
+        "command": ".venv\\Scripts\\python.exe -u -m app",
+        "skipIfCmdlineIncludes": ["Чтение крипто", "-m app"]
+      }
+    ]
+  },
+  "learn-harness-app": {
+    "title": "Qwen — локальный AI-ассистент",
+    "root": "D:\\Локальный AI-ассистент Qwen\\learn-harness-app",
+    "readyPorts": [3011],
+    "readyTimeoutSec": 40,
+    "tasks": [
+      {
+        "name": "web",
+        "cwd": "D:\\Локальный AI-ассистент Qwen\\learn-harness-app",
+        "command": "node_modules\\.bin\\next.cmd dev --hostname 127.0.0.1 --port 3011"
+      }
+    ]
+  }
+}

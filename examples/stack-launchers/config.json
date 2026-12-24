@@ -1,0 +1,50 @@
+{
+  "schemaVersion": 1,
+  "programs": [
+    {
+      "id": "bestportal",
+      "name": "BestPortal",
+      "folder": "D:\\Компания\\BestPortal",
+      "command": "node \"%LOCALAPPDATA%\\Pult\\launchers\\run-stack.js\" bestportal",
+      "workingDirectory": "",
+      "webUrl": "http://localhost:6346/",
+      "accent": "#4F46E5"
+    },
+    {
+      "id": "best-service",
+      "name": "Best Service ERP",
+      "folder": "D:\\Компания\\Big проект\\best-service",
+      "command": "node \"%LOCALAPPDATA%\\Pult\\launchers\\run-stack.js\" best-service",
+      "workingDirectory": "",
+      "webUrl": "http://localhost:3005/",
+      "accent": "#0D9488"
+    },
+    {
+      "id": "print-honest-sign",
+      "name": "Печать «Честный ЗНАК»",
+      "folder": "D:\\Компания\\print-honest-sign",
+      "command": "node \"%LOCALAPPDATA%\\Pult\\launchers\\run-stack.js\" print-honest-sign",
+      "workingDirectory": "",
+      "webUrl": "http://localhost:3000/",
+      "accent": "#D97706"
+    },
+    {
+      "id": "crypto-reader",
+      "name": "Чтение крипто",
+      "folder": "C:\\Users\\best_\\Documents\\ChatGPT\\Чтение крипто",
+      "command": "node \"%LOCALAPPDATA%\\Pult\\launchers\\run-stack.js\" crypto-reader",
+      "workingDirectory": "",
+      "webUrl": "http://127.0.0.1:8765/",
+      "accent": "#7C3AED"
+    },
+    {
+      "id": "learn-harness-app",
+      "name": "Qwen — локальный AI-ассистент",
+      "folder": "D:\\Локальный AI-ассистент Qwen\\learn-harness-app",
+      "command": "node \"%LOCALAPPDATA%\\Pult\\launchers\\run-stack.js\" learn-harness-app",
+      "workingDirectory": "",
+      "webUrl": "http://127.0.0.1:3011/",
+      "accent": "#2563EB"
+    }
+  ]
+}
