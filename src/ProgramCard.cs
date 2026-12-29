@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Globalization;
@@ -8,10 +9,12 @@ namespace Pult
 {
     internal sealed class ProgramCard : Panel
     {
-        public const int CardHeight = 226;
+        public const int CardHeight = 318;
         private const int MarginX = 22;
-        private const int ButtonTop = 153;
+        private const int ButtonTop = 246;
         private const int ButtonHeight = 42;
+        private const int NetworkTop = 126;
+        private const int NetworkHeight = 100;
 
         private readonly ToolTip _tips;
         private readonly ContextMenuStrip _menu;
@@ -20,6 +23,7 @@ namespace Pult
         private readonly RoundedButton _webButton;
         private readonly RoundedButton _menuButton;
         private readonly RoundedButton _gitButton;
+        private readonly RoundedButton _networkButton;
         private readonly PillLabel _runPill;
         private readonly PillLabel _gitPill;
 
@@ -27,6 +31,8 @@ namespace Pult
         private Color _accent = Theme.Accent;
         private RuntimeInfo _runtime = RuntimeInfo.Stopped();
         private GitInfo _git = new GitInfo();
+        private ProgramNetworkInfo _network = new ProgramNetworkInfo();
+        private bool _networkHover;
         private bool _busy;
         private string _busyText = "";
         private string _webTarget = "";
@@ -39,6 +45,7 @@ namespace Pult
         public event EventHandler OpenFolderClicked;
         public event EventHandler DeleteClicked;
         public event EventHandler GitCheckClicked;
+        public event EventHandler NetworkClicked;
 
         public ProgramCard(ProgramProfile profile, ToolTip tips)
         {
@@ -63,6 +70,20 @@ namespace Pult
             _gitButton.Click += delegate { Raise(GitCheckClicked); };
             _tips.SetToolTip(_gitButton, "Проверить наличие Git в папке проекта");
             Controls.Add(_gitButton);
+
+            _networkButton = new RoundedButton();
+            _networkButton.Text = "Подробнее";
+            _networkButton.Font = Theme.Semi(8.2f);
+            _networkButton.ForeColor = Theme.Text;
+            _networkButton.FillColor = Color.White;
+            _networkButton.HoverColor = Color.FromArgb(238, 242, 250);
+            _networkButton.PressedColor = Color.FromArgb(226, 232, 244);
+            _networkButton.BorderColor = Theme.Border;
+            _networkButton.CornerRadius = 8;
+            _networkButton.Click += delegate { Raise(NetworkClicked); };
+            _networkButton.TabIndex = 4;
+            _tips.SetToolTip(_networkButton, "Открыть порты, слушателей и все сетевые подключения программы");
+            Controls.Add(_networkButton);
 
             _startButton = new RoundedButton();
             _startButton.Text = "Запустить";
@@ -190,6 +211,16 @@ namespace Pult
             UpdateGitVisual();
         }
 
+        public void SetNetwork(ProgramNetworkInfo info)
+        {
+            _network = info ?? new ProgramNetworkInfo();
+            UpdateCardTooltip();
+            if (Width > 0)
+            {
+                Invalidate(new Rectangle(MarginX, NetworkTop, Math.Max(0, Width - MarginX * 2), NetworkHeight + 2));
+            }
+        }
+
         public void SetBusy(bool busy, string text)
         {
             _busy = busy;
@@ -208,7 +239,7 @@ namespace Pult
             _webTarget = UrlHelper.NormalizeWebUrl(_profile.WebUrl);
             AccessibleName = "Программа " + _profile.Name;
             AccessibleDescription = "Папка: " + _profile.Folder;
-            _tips.SetToolTip(this, "Папка проекта: " + _profile.Folder + "\r\nКоманда запуска: " + _profile.Command);
+            UpdateCardTooltip();
             UpdateRuntimeVisual();
             UpdateGitVisual();
             UpdateWebVisual();
@@ -335,6 +366,18 @@ namespace Pult
             _runPill.Location = new Point(right - _runPill.Width, 22);
             _gitButton.SetBounds(right - 126, 87, 126, 28);
             _gitPill.Location = new Point(MarginX, 88);
+            _networkButton.SetBounds(Math.Max(MarginX, w - MarginX - 12 - 96), NetworkTop + 9, 96, 26);
+        }
+
+        private void UpdateCardTooltip()
+        {
+            if (_profile == null) return;
+            string text = "Папка проекта: " + _profile.Folder + "\r\nКоманда запуска: " + _profile.Command;
+            if (_network != null && _network.Ports != null && _network.Ports.Count > 0)
+            {
+                text += "\r\nПорты: " + FormatPortList(_network.Ports);
+            }
+            _tips.SetToolTip(this, text);
         }
 
         protected override void OnPaintBackground(PaintEventArgs e)
@@ -397,8 +440,355 @@ namespace Pult
             }
             using (Pen divider = new Pen(Theme.BorderSoft, 1f))
             {
-                g.DrawLine(divider, MarginX, 133.5f, Width - MarginX, 133.5f);
+                g.DrawLine(divider, MarginX, 121.5f, Width - MarginX, 121.5f);
             }
+            DrawNetworkBand(g);
+        }
+
+        private static string FormatPortList(List<NetworkPortInfo> ports)
+        {
+            string[] parts = new string[ports.Count];
+            for (int i = 0; i < ports.Count; i++) parts[i] = ports[i].Port.ToString(CultureInfo.InvariantCulture);
+            return string.Join(", ", parts);
+        }
+
+        private static int MeasureText(Graphics g, string text, Font font)
+        {
+            return TextRenderer.MeasureText(g, text, font, new Size(int.MaxValue, int.MaxValue),
+                TextFormatFlags.NoPadding | TextFormatFlags.SingleLine).Width;
+        }
+
+        private void DrawNetworkBand(Graphics g)
+        {
+            int width = Width - MarginX * 2;
+            if (width <= 0) return;
+            RectangleF band = new RectangleF(MarginX, NetworkTop, width, NetworkHeight);
+            Color fill = _networkHover ? Color.FromArgb(235, 240, 250) : Color.FromArgb(245, 247, 251);
+            Theme.FillRoundRect(g, fill, band, 12f);
+
+            float left = MarginX + 14f;
+            float right = Width - MarginX - 14f;
+            // Маленький значок сети: две связанные точки в акцентном цвете.
+            float gx = left;
+            float gy = NetworkTop + 14f;
+            using (Pen link = new Pen(Color.FromArgb(150, _accent), 1.6f))
+            using (SolidBrush dotBrush = new SolidBrush(_accent))
+            using (SolidBrush softBrush = new SolidBrush(Theme.Lighten(_accent, 0.52f)))
+            {
+                link.StartCap = LineCap.Round;
+                link.EndCap = LineCap.Round;
+                g.DrawLine(link, gx + 3.5f, gy + 9f, gx + 10.5f, gy + 3.5f);
+                g.DrawLine(link, gx + 3.5f, gy + 9f, gx + 10.5f, gy + 8.5f);
+                g.FillEllipse(dotBrush, gx, gy + 5.5f, 7f, 7f);
+                g.FillEllipse(softBrush, gx + 7f, gy, 7f, 7f);
+                g.FillEllipse(dotBrush, gx + 7.5f, gy + 5.5f, 6f, 6f);
+            }
+            using (Font headFont = Theme.Semi(7.5f))
+            {
+                Rectangle headRect = new Rectangle((int)left + 21, NetworkTop + 9, Math.Max(30, (int)(right - left) - 118), 26);
+                TextRenderer.DrawText(g, "СЕТЬ И ПОРТЫ", headFont, headRect, Theme.Muted,
+                    TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine |
+                    TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix);
+            }
+
+            List<NetworkPortInfo> chips = CollectPortChips();
+            using (Font chipFont = Theme.Semi(8.4f))
+            using (Font hintFont = Theme.Regular(8.2f))
+            {
+                float x = left;
+                float y = NetworkTop + 39f;
+                bool fitsAny = false;
+                if (chips.Count == 0)
+                {
+                    Rectangle hintRect = new Rectangle((int)left, (int)y, (int)(right - left), 24);
+                    TextRenderer.DrawText(g, "Порты не указаны — добавьте их в настройках", hintFont, hintRect, Theme.Muted,
+                        TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine |
+                        TextFormatFlags.EndEllipsis | TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix);
+                }
+                for (int i = 0; i < chips.Count; i++)
+                {
+                    string text = chips[i].Port.ToString(CultureInfo.InvariantCulture);
+                    int chipWidth = 12 + 6 + 6 + MeasureText(g, text, chipFont) + 12;
+                    if (x + chipWidth > right)
+                    {
+                        string more = "+" + (chips.Count - i).ToString(CultureInfo.InvariantCulture);
+                        int moreWidth = MeasureText(g, more, chipFont) + 16;
+                        if (x + moreWidth <= right)
+                        {
+                            Rectangle mr = new Rectangle((int)Math.Round(x), (int)y, moreWidth, 24);
+                            using (SolidBrush sb = new SolidBrush(Theme.Muted))
+                                TextRenderer.DrawText(g, more, chipFont, mr, Theme.Muted,
+                                    TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter |
+                                    TextFormatFlags.SingleLine | TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix);
+                        }
+                        break;
+                    }
+                    DrawPortChip(g, x, y, chipWidth, 24, text, chips[i].State, chipFont);
+                    fitsAny = true;
+                    x += chipWidth + 6;
+                }
+                if (chips.Count > 0 && !fitsAny)
+                {
+                    Rectangle hintRect = new Rectangle((int)left, (int)y, (int)(right - left), 24);
+                    TextRenderer.DrawText(g, "Портов: " + chips.Count, hintFont, hintRect, Theme.Muted,
+                        TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine |
+                        TextFormatFlags.EndEllipsis | TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix);
+                }
+            }
+
+            Color summaryColor;
+            string summary = BuildNetworkSummary(out summaryColor);
+            if (!string.IsNullOrEmpty(summary))
+            {
+                using (Font summaryFont = Theme.Regular(8.2f))
+                {
+                    summary = TruncateText(g, summary, summaryFont, (int)(right - left));
+                    Rectangle summaryRect = new Rectangle((int)left, NetworkTop + 67, Math.Max(10, (int)(right - left)), 21);
+                    TextRenderer.DrawText(g, summary, summaryFont, summaryRect, summaryColor,
+                        TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine |
+                        TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding);
+                }
+            }
+        }
+
+        private void DrawPortChip(Graphics g, float x, float y, int width, int height, string text, PortUsageState state, Font font)
+        {
+            Color back;
+            Color fore;
+            Color border;
+            Color dot;
+            bool running = !_busy && _runtime != null && _runtime.State == RunState.Running;
+            if (state == PortUsageState.Own)
+            {
+                back = Theme.SuccessSoft;
+                fore = Theme.SuccessText;
+                border = Color.FromArgb(178, 231, 216);
+                dot = Theme.Success;
+            }
+            else if (state == PortUsageState.Foreign || state == PortUsageState.OtherProgram)
+            {
+                back = Theme.DangerSoft;
+                fore = Theme.DangerText;
+                border = Color.FromArgb(248, 201, 205);
+                dot = Theme.Danger;
+            }
+            else if (state == PortUsageState.Free)
+            {
+                if (running)
+                {
+                    back = Color.FromArgb(255, 247, 232);
+                    fore = Color.FromArgb(146, 86, 15);
+                    border = Color.FromArgb(249, 218, 168);
+                    dot = Color.FromArgb(217, 119, 6);
+                }
+                else
+                {
+                    back = Color.White;
+                    fore = Theme.Muted;
+                    border = Theme.Border;
+                    dot = Color.FromArgb(178, 186, 201);
+                }
+            }
+            else
+            {
+                back = Theme.WarnSoft;
+                fore = Theme.Muted;
+                border = Theme.Border;
+                dot = Theme.Subtle;
+            }
+            RectangleF rect = new RectangleF(x, y, width, height);
+            using (GraphicsPath path = Theme.RoundRect(rect, 8f))
+            using (SolidBrush brush = new SolidBrush(back))
+            using (Pen pen = new Pen(border, 1f))
+            {
+                g.FillPath(brush, path);
+                g.DrawPath(pen, path);
+            }
+            using (SolidBrush dotBrush = new SolidBrush(dot))
+            {
+                g.FillEllipse(dotBrush, x + 12f, y + (height - 6f) / 2f, 6f, 6f);
+            }
+            Rectangle textRect = new Rectangle((int)x + 24, (int)y + 1, width - 30, height - 2);
+            TextRenderer.DrawText(g, text, font, textRect, fore,
+                TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine |
+                TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix);
+        }
+
+        private List<NetworkPortInfo> CollectPortChips()
+        {
+            List<NetworkPortInfo> chips = new List<NetworkPortInfo>();
+            HashSet<int> seen = new HashSet<int>();
+            if (_network != null && _network.Ports != null)
+            {
+                foreach (NetworkPortInfo port in _network.Ports)
+                {
+                    if (port == null || !seen.Add(port.Port)) continue;
+                    chips.Add(port);
+                }
+            }
+            if (_network != null)
+            {
+                foreach (NetworkSocketInfo socket in _network.GetListeners())
+                {
+                    if (!seen.Add(socket.LocalPort)) continue;
+                    NetworkPortInfo discovered = new NetworkPortInfo();
+                    discovered.Port = socket.LocalPort;
+                    discovered.State = PortUsageState.Own;
+                    chips.Add(discovered);
+                }
+            }
+            return chips;
+        }
+
+        private static string TruncateText(Graphics g, string text, Font font, int maxWidth)
+        {
+            if (maxWidth <= 0) return "";
+            if (MeasureText(g, text, font) <= maxWidth) return text;
+            string value = text ?? "";
+            int low = 0;
+            int high = value.Length;
+            while (low < high)
+            {
+                int mid = (low + high + 1) / 2;
+                if (MeasureText(g, value.Substring(0, mid).TrimEnd() + "…", font) <= maxWidth)
+                    low = mid;
+                else
+                    high = mid - 1;
+            }
+            if (low <= 0) return "…";
+            return value.Substring(0, low).TrimEnd() + "…";
+        }
+
+        private string BuildNetworkSummary(out Color color)
+        {
+            color = Theme.Muted;
+            ProgramNetworkInfo info = _network;
+            if (info == null) return "";
+            if (info.HasError)
+            {
+                color = Theme.DangerText;
+                return "Сеть недоступна: " + info.Error;
+            }
+            NetworkPortInfo conflict = null;
+            int conflicts = 0;
+            foreach (NetworkPortInfo port in info.Ports)
+            {
+                if (port.State == PortUsageState.Foreign || port.State == PortUsageState.OtherProgram)
+                {
+                    if (conflict == null) conflict = port;
+                    conflicts++;
+                }
+            }
+            if (conflict != null)
+            {
+                color = Theme.DangerText;
+                string text = conflict.Port.ToString(CultureInfo.InvariantCulture) + " занят: " + DescribePortOwner(conflict);
+                if (conflicts > 1) text += " · ещё " + conflicts.ToString(CultureInfo.InvariantCulture);
+                return text;
+            }
+
+            bool running = _runtime != null && _runtime.State == RunState.Running;
+            if (!running)
+            {
+                if (info.Ports == null || info.Ports.Count == 0) return "Порты не указаны — добавьте их в настройках";
+                return "Порты свободны · программа остановлена";
+            }
+
+            List<NetworkSocketInfo> active = info.GetActiveConnections();
+            if (active.Count == 0)
+            {
+                if (info.Ports == null || info.Ports.Count == 0)
+                    return "Процесс работает · сетевых подключений нет";
+                if (info.CountOwnListeningPorts() > 0) return "Ожидает входящих подключений · исходящих нет";
+                color = Color.FromArgb(146, 86, 15);
+                return "Процесс работает · порты ещё не открыты";
+            }
+            List<NetworkSocketInfo> inbound = new List<NetworkSocketInfo>();
+            List<NetworkSocketInfo> outbound = new List<NetworkSocketInfo>();
+            foreach (NetworkSocketInfo socket in active)
+            {
+                if (socket.Inbound) inbound.Add(socket); else outbound.Add(socket);
+            }
+            // В короткой подписи показываем самое информативное соединение:
+            // внешний адрес или службу, а не локальный обмен через эфемерный порт.
+            inbound.Sort(NetworkSocketInfo.CompareForDisplay);
+            outbound.Sort(NetworkSocketInfo.CompareForDisplay);
+            List<string> parts = new List<string>();
+            if (inbound.Count > 0)
+            {
+                string incoming = "Входящих: " + inbound.Count.ToString(CultureInfo.InvariantCulture);
+                if (outbound.Count == 0) incoming += " ← " + inbound[0].RemoteEndpoint;
+                parts.Add(incoming);
+            }
+            if (outbound.Count > 0)
+            {
+                string outgoing = "Исходящих: " + outbound.Count.ToString(CultureInfo.InvariantCulture) + " → " + outbound[0].RemoteEndpoint;
+                int distinct = 0;
+                List<string> seen = new List<string>();
+                foreach (NetworkSocketInfo socket in outbound)
+                {
+                    string ep = socket.RemoteEndpoint;
+                    if (seen.Contains(ep)) continue;
+                    seen.Add(ep);
+                }
+                distinct = seen.Count;
+                if (distinct > 1) outgoing += " · ещё адресов: " + (distinct - 1).ToString(CultureInfo.InvariantCulture);
+                parts.Add(outgoing);
+            }
+            return string.Join(" · ", parts.ToArray());
+        }
+
+        private static string DescribePortOwner(NetworkPortInfo port)
+        {
+            if (port.State == PortUsageState.OtherProgram && !string.IsNullOrEmpty(port.OtherProgramName))
+            {
+                return "карточка «" + port.OtherProgramName + "»";
+            }
+            if (port.Listeners != null && port.Listeners.Count > 0)
+            {
+                return NetworkText.DescribeProcess(port.Listeners[0]);
+            }
+            return "другая программа";
+        }
+
+        protected override void OnMouseMove(MouseEventArgs e)
+        {
+            base.OnMouseMove(e);
+            bool inside = IsNetworkBandPoint(e.Location);
+            if (inside != _networkHover)
+            {
+                _networkHover = inside;
+                Cursor = inside ? Cursors.Hand : Cursors.Default;
+                if (Width > 0)
+                    Invalidate(new Rectangle(MarginX, NetworkTop, Math.Max(0, Width - MarginX * 2), NetworkHeight + 2));
+            }
+        }
+
+        protected override void OnMouseLeave(EventArgs e)
+        {
+            base.OnMouseLeave(e);
+            if (_networkHover)
+            {
+                _networkHover = false;
+                Cursor = Cursors.Default;
+                if (Width > 0)
+                    Invalidate(new Rectangle(MarginX, NetworkTop, Math.Max(0, Width - MarginX * 2), NetworkHeight + 2));
+            }
+        }
+
+        protected override void OnMouseClick(MouseEventArgs e)
+        {
+            base.OnMouseClick(e);
+            if (e.Button == MouseButtons.Left && IsNetworkBandPoint(e.Location) && !_networkButton.Bounds.Contains(e.Location))
+            {
+                Raise(NetworkClicked);
+            }
+        }
+
+        private bool IsNetworkBandPoint(Point point)
+        {
+            return point.X >= MarginX && point.X <= Width - MarginX &&
+                point.Y >= NetworkTop && point.Y <= NetworkTop + NetworkHeight;
         }
 
         private void ShowMenu(Control source, Point location)

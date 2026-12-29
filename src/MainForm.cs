@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
 using System.IO;
+using System.Text;
 using System.Threading.Tasks;
 using System.Windows.Forms;
 
@@ -34,6 +35,7 @@ namespace Pult
         private readonly Timer _timer;
         private readonly List<ProgramCard> _cards = new List<ProgramCard>();
         private readonly Dictionary<string, RuntimeInfo> _runtimeInfos = new Dictionary<string, RuntimeInfo>(StringComparer.OrdinalIgnoreCase);
+        private readonly Dictionary<string, ProgramNetworkInfo> _networkInfos = new Dictionary<string, ProgramNetworkInfo>(StringComparer.OrdinalIgnoreCase);
         private readonly Dictionary<string, GitInfo> _gitInfos = new Dictionary<string, GitInfo>(StringComparer.OrdinalIgnoreCase);
         private readonly Dictionary<string, int> _gitVersions = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
         private bool _shownOnce;
@@ -351,6 +353,7 @@ namespace Pult
                 card.OpenFolderClicked += delegate { ShowInFolder(profileId); };
                 card.DeleteClicked += delegate { DeleteProgram(profileId); };
                 card.GitCheckClicked += delegate { CheckGit(profileId); };
+                card.NetworkClicked += delegate { ShowNetwork(profileId); };
                 RuntimeInfo runtime;
                 if (_runtimeInfos.TryGetValue(profileId, out runtime))
                 {
@@ -360,6 +363,11 @@ namespace Pult
                 if (_gitInfos.TryGetValue(profileId, out git))
                 {
                     card.SetGit(git);
+                }
+                ProgramNetworkInfo network;
+                if (_networkInfos.TryGetValue(profileId, out network))
+                {
+                    card.SetNetwork(network);
                 }
                 _cards.Add(card);
                 _cardsHost.Controls.Add(card);
@@ -456,6 +464,34 @@ namespace Pult
                 }
             }
             UpdateSummary();
+            RefreshNetworks();
+        }
+
+        private void RefreshNetworks()
+        {
+            try
+            {
+                Dictionary<string, ProgramNetworkInfo> fresh = _manager.InspectNetworks(_config.Programs);
+                foreach (ProgramProfile profile in _config.Programs)
+                {
+                    ProgramNetworkInfo info;
+                    if (!fresh.TryGetValue(profile.Id, out info) || info == null)
+                    {
+                        info = new ProgramNetworkInfo();
+                        info.ProgramId = profile.Id;
+                    }
+                    _networkInfos[profile.Id] = info;
+                    ProgramCard card = FindCard(profile.Id);
+                    if (card != null)
+                    {
+                        card.SetNetwork(info);
+                    }
+                }
+            }
+            catch
+            {
+                // Сетевой обзор не должен мешать управлению процессами; повторим на следующем тике.
+            }
         }
 
         private void AddProgram()
@@ -474,6 +510,7 @@ namespace Pult
                     return;
                 }
                 _runtimeInfos[profile.Id] = RuntimeInfo.Stopped();
+                _networkInfos.Remove(profile.Id);
                 _gitInfos.Remove(profile.Id);
                 _gitVersions.Remove(profile.Id);
                 RebuildCards();
@@ -507,6 +544,7 @@ namespace Pult
                     return;
                 }
                 _gitInfos.Remove(id);
+                _networkInfos.Remove(id);
                 int version;
                 _gitVersions.TryGetValue(id, out version);
                 _gitVersions[id] = version + 1;
@@ -727,6 +765,44 @@ namespace Pult
             }
         }
 
+        /// <summary>
+        /// Локальный порт может быть занят чужой программой: например, ручным
+        /// запуском другого сервера или соседней карточкой. В этом случае не
+        /// открываем адрес молча, а показываем владельца и спрашиваем подтверждение.
+        /// </summary>
+        private bool ConfirmOpenWebUrl(string id, string url)
+        {
+            Uri uri;
+            if (!Uri.TryCreate(url, UriKind.Absolute, out uri) || !uri.IsLoopback || uri.Port <= 0)
+            {
+                return true;
+            }
+            WebEndpointInfo endpoint = _manager.InspectWebEndpoint(id, uri.Port);
+            if (endpoint.State != WebEndpointState.Foreign)
+            {
+                return true;
+            }
+            string owners = endpoint.OwnerNames.Count > 0
+                ? string.Join(", ", endpoint.OwnerNames.ToArray())
+                : ("PID " + string.Join(", ", endpoint.OwnerPids.ToArray()));
+            StringBuilder message = new StringBuilder();
+            message.Append("Адрес ").Append(url).Append(" сейчас обслуживает чужая программа: ").Append(owners).Append(".");
+            ProgramProfile other = endpoint.OtherProgramId.Length > 0 ? FindProfile(endpoint.OtherProgramId) : null;
+            if (other != null)
+            {
+                message.Append("\r\nЭто веб-интерфейс карточки «").Append(other.Name).Append("».");
+            }
+            else
+            {
+                message.Append("\r\nЭтот процесс не запущен данной карточкой из «Пульта»: возможно, его запустили вручную или из другого приложения.");
+            }
+            message.Append("\r\n\r\nВсё равно открыть этот адрес?");
+            DialogResult answer = MessageBox.Show(this, message.ToString(),
+                "Веб-интерфейс: порт занят другой программой", MessageBoxButtons.YesNo,
+                MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2);
+            return answer == DialogResult.Yes;
+        }
+
         private void OpenWeb(string id)
         {
             ProgramProfile profile = FindProfile(id);
@@ -736,6 +812,10 @@ namespace Pult
             }
             string url = UrlHelper.NormalizeWebUrl(profile.WebUrl);
             if (string.IsNullOrEmpty(url))
+            {
+                return;
+            }
+            if (!ConfirmOpenWebUrl(id, url))
             {
                 return;
             }
@@ -771,6 +851,45 @@ namespace Pult
                 return;
             }
             using (LogForm form = new LogForm(profile.Clone(), _manager.GetLogPath(id)))
+            {
+                form.ShowDialog(this);
+            }
+            RefreshStatuses();
+        }
+
+        private void ShowNetwork(string id)
+        {
+            ProgramProfile profile = FindProfile(id);
+            if (profile == null)
+            {
+                return;
+            }
+            ProgramNetworkInfo info;
+            if (!_networkInfos.TryGetValue(id, out info) || info == null)
+            {
+                try
+                {
+                    List<ProgramProfile> one = new List<ProgramProfile>();
+                    one.Add(profile);
+                    Dictionary<string, ProgramNetworkInfo> map = _manager.InspectNetworks(one);
+                    if (!map.TryGetValue(id, out info) || info == null) info = new ProgramNetworkInfo();
+                }
+                catch (Exception ex)
+                {
+                    info = new ProgramNetworkInfo();
+                    info.Error = "Не удалось получить сетевые данные: " + ex.Message;
+                }
+            }
+            RuntimeInfo runtime;
+            try
+            {
+                runtime = _manager.GetStatus(id);
+            }
+            catch (Exception ex)
+            {
+                runtime = RuntimeInfo.FromError("Ошибка проверки состояния: " + ex.Message);
+            }
+            using (NetworkDetailsForm form = new NetworkDetailsForm(_manager, profile.Clone(), info, runtime))
             {
                 form.ShowDialog(this);
             }
@@ -893,6 +1012,7 @@ namespace Pult
             _config.Programs.AddRange(fresh.Programs);
             _gitInfos.Clear();
             _gitVersions.Clear();
+            _networkInfos.Clear();
             RebuildCards();
             RefreshStatuses();
             CheckAllGit();

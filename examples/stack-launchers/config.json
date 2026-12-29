@@ -8,6 +8,7 @@
       "command": "node \"%LOCALAPPDATA%\\Pult\\launchers\\run-stack.js\" bestportal",
       "workingDirectory": "",
       "webUrl": "http://localhost:6346/",
+      "ports": [6346, 6345, 6347],
       "accent": "#4F46E5"
     },
     {
@@ -17,6 +18,7 @@
       "command": "node \"%LOCALAPPDATA%\\Pult\\launchers\\run-stack.js\" best-service",
       "workingDirectory": "",
       "webUrl": "http://localhost:3005/",
+      "ports": [3005, 3003, 3001, 3010, 3006],
       "accent": "#0D9488"
     },
     {
@@ -26,6 +28,7 @@
       "command": "node \"%LOCALAPPDATA%\\Pult\\launchers\\run-stack.js\" print-honest-sign",
       "workingDirectory": "",
       "webUrl": "http://localhost:3000/",
+      "ports": [3000, 6501, 6502],
       "accent": "#D97706"
     },
     {
@@ -35,6 +38,7 @@
       "command": "node \"%LOCALAPPDATA%\\Pult\\launchers\\run-stack.js\" crypto-reader",
       "workingDirectory": "",
       "webUrl": "http://127.0.0.1:8765/",
+      "ports": [8765],
       "accent": "#7C3AED"
     },
     {
@@ -44,7 +48,18 @@
       "command": "node \"%LOCALAPPDATA%\\Pult\\launchers\\run-stack.js\" learn-harness-app",
       "workingDirectory": "",
       "webUrl": "http://127.0.0.1:3011/",
+      "ports": [3011],
       "accent": "#2563EB"
+    },
+    {
+      "id": "tutor",
+      "name": "Tutor-Flow — планировщик занятий",
+      "folder": "D:\\Tutor",
+      "command": "node \"%LOCALAPPDATA%\\Pult\\launchers\\run-stack.js\" tutor",
+      "workingDirectory": "",
+      "webUrl": "http://127.0.0.1:5173/",
+      "ports": [5173],
+      "accent": "#E11D48"
     }
   ]
 }

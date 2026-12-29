@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.ComponentModel;
+using System.Diagnostics;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Text;
@@ -347,6 +348,263 @@ namespace Pult
                 }
                 return GetStatusLocked(id, run);
             }
+        }
+
+        /// <summary>
+        /// Проверяет, кому принадлежит локальный TCP-порт: процессу из дерева
+        /// указанной карточки, другой карточке или посторонней программе.
+        /// Используется перед открытием веб-интерфейса, чтобы не показать чужой сервис.
+        /// </summary>
+        public WebEndpointInfo InspectWebEndpoint(string id, int port)
+        {
+            WebEndpointInfo info = new WebEndpointInfo();
+            info.Port = port;
+            if (port <= 0 || port > 65535)
+            {
+                return info;
+            }
+            info.OwnerPids = TcpPortInspector.GetListeningProcessIds(port);
+            if (info.OwnerPids.Count == 0)
+            {
+                return info;
+            }
+            bool own = false;
+            string otherId = "";
+            lock (_sync)
+            {
+                own = IsEndpointOwnedByRunLocked(id, info.OwnerPids);
+                if (!own)
+                {
+                    foreach (KeyValuePair<string, RunRecord> pair in _runs)
+                    {
+                        if (string.Equals(pair.Key, id, StringComparison.OrdinalIgnoreCase)) continue;
+                        if (IsEndpointOwnedByRunLocked(pair.Key, info.OwnerPids))
+                        {
+                            otherId = pair.Key;
+                            break;
+                        }
+                    }
+                }
+            }
+            info.OwnerNames = DescribeListeningProcesses(info.OwnerPids);
+            if (own)
+            {
+                info.State = WebEndpointState.Own;
+            }
+            else
+            {
+                info.State = WebEndpointState.Foreign;
+                info.OtherProgramId = otherId;
+            }
+            return info;
+        }
+
+        private bool IsEndpointOwnedByRunLocked(string id, List<int> listenerPids)
+        {
+            RunRecord run;
+            if (string.IsNullOrEmpty(id) || !_runs.TryGetValue(id, out run) || run == null)
+            {
+                return false;
+            }
+            List<ProcessIdentity> alive = ProcessTree.Capture(run.Pid, run.RootCreationTicks, run.Processes);
+            foreach (ProcessIdentity identity in alive)
+            {
+                if (listenerPids.Contains(identity.Pid))
+                {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        /// <summary>
+        /// Один пассивный срез сети для всех карточек: объявленные порты, кто их слушает
+        /// и какие TCP-соединения открыты процессами каждого запуска панели.
+        /// </summary>
+        public Dictionary<string, ProgramNetworkInfo> InspectNetworks(IList<ProgramProfile> profiles)
+        {
+            Dictionary<string, ProgramNetworkInfo> result =
+                new Dictionary<string, ProgramNetworkInfo>(StringComparer.OrdinalIgnoreCase);
+            List<ProgramProfile> list = new List<ProgramProfile>();
+            Dictionary<string, string> names = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            if (profiles != null)
+            {
+                foreach (ProgramProfile profile in profiles)
+                {
+                    if (profile == null || string.IsNullOrEmpty(profile.Id) || result.ContainsKey(profile.Id)) continue;
+                    ProgramNetworkInfo info = new ProgramNetworkInfo();
+                    info.ProgramId = profile.Id;
+                    List<int> declared = profile.Ports ?? new List<int>();
+                    List<int> seen = new List<int>();
+                    foreach (int port in declared)
+                    {
+                        if (port < 1 || port > 65535 || seen.Contains(port)) continue;
+                        seen.Add(port);
+                        NetworkPortInfo portInfo = new NetworkPortInfo();
+                        portInfo.Port = port;
+                        info.Ports.Add(portInfo);
+                    }
+                    result[profile.Id] = info;
+                    list.Add(profile);
+                    names[profile.Id] = profile.Name ?? "";
+                }
+            }
+
+            Dictionary<string, List<int>> ownedPids = new Dictionary<string, List<int>>(StringComparer.OrdinalIgnoreCase);
+            lock (_sync)
+            {
+                foreach (ProgramProfile profile in list)
+                {
+                    List<int> pids = new List<int>();
+                    RunRecord run;
+                    if (_runs.TryGetValue(profile.Id, out run) && run != null)
+                    {
+                        foreach (ProcessIdentity identity in ProcessTree.Capture(run.Pid, run.RootCreationTicks, run.Processes))
+                        {
+                            if (!pids.Contains(identity.Pid)) pids.Add(identity.Pid);
+                        }
+                    }
+                    ownedPids[profile.Id] = pids;
+                }
+            }
+
+            try
+            {
+                List<NetworkSocketInfo> all = TcpPortInspector.GetAllConnections();
+                Dictionary<int, string> processNames = new Dictionary<int, string>();
+                foreach (NetworkSocketInfo socket in all)
+                {
+                    string name;
+                    if (!processNames.TryGetValue(socket.Pid, out name))
+                    {
+                        name = DescribeProcessName(socket.Pid);
+                        processNames[socket.Pid] = name;
+                    }
+                    socket.ProcessName = name;
+                }
+
+                foreach (ProgramProfile profile in list)
+                {
+                    ProgramNetworkInfo info = result[profile.Id];
+                    List<int> owned = ownedPids[profile.Id];
+                    List<int> localListeningPorts = new List<int>();
+                    foreach (NetworkSocketInfo socket in all)
+                    {
+                        if (!owned.Contains(socket.Pid)) continue;
+                        info.Sockets.Add(socket);
+                        if (socket.IsListening && !localListeningPorts.Contains(socket.LocalPort))
+                        {
+                            localListeningPorts.Add(socket.LocalPort);
+                        }
+                    }
+                    foreach (NetworkSocketInfo socket in info.Sockets)
+                    {
+                        if (!socket.IsListening)
+                        {
+                            socket.Inbound = localListeningPorts.Contains(socket.LocalPort);
+                        }
+                    }
+
+                    foreach (NetworkPortInfo portInfo in info.Ports)
+                    {
+                        bool own = false;
+                        bool other = false;
+                        foreach (NetworkSocketInfo socket in all)
+                        {
+                            if (socket.LocalPort != portInfo.Port || !socket.IsListening) continue;
+                            portInfo.Listeners.Add(socket);
+                            if (owned.Contains(socket.Pid))
+                            {
+                                own = true;
+                            }
+                            else
+                            {
+                                foreach (ProgramProfile otherProfile in list)
+                                {
+                                    if (otherProfile.Id == profile.Id) continue;
+                                    if (ownedPids[otherProfile.Id].Contains(socket.Pid))
+                                    {
+                                        other = true;
+                                        if (string.IsNullOrEmpty(portInfo.OtherProgramId))
+                                        {
+                                            portInfo.OtherProgramId = otherProfile.Id;
+                                            portInfo.OtherProgramName = names[otherProfile.Id];
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        if (portInfo.Listeners.Count == 0)
+                        {
+                            portInfo.State = PortUsageState.Free;
+                        }
+                        else if (own)
+                        {
+                            portInfo.State = PortUsageState.Own;
+                        }
+                        else if (other)
+                        {
+                            portInfo.State = PortUsageState.OtherProgram;
+                        }
+                        else
+                        {
+                            portInfo.State = PortUsageState.Foreign;
+                        }
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                foreach (ProgramNetworkInfo info in result.Values)
+                {
+                    info.Error = ex.Message ?? "системная таблица TCP недоступна";
+                    foreach (NetworkPortInfo portInfo in info.Ports)
+                    {
+                        portInfo.State = PortUsageState.Unknown;
+                        portInfo.Listeners.Clear();
+                    }
+                }
+            }
+            return result;
+        }
+
+        private static string DescribeProcessName(int pid)
+        {
+            try
+            {
+                using (Process process = Process.GetProcessById(pid))
+                {
+                    return process.ProcessName ?? "";
+                }
+            }
+            catch
+            {
+                return "";
+            }
+        }
+
+        private static List<string> DescribeListeningProcesses(List<int> pids)
+        {
+            List<string> names = new List<string>();
+            foreach (int pid in pids)
+            {
+                string name = "PID " + pid;
+                try
+                {
+                    using (Process process = Process.GetProcessById(pid))
+                    {
+                        if (!string.IsNullOrEmpty(process.ProcessName))
+                        {
+                            name = process.ProcessName + " (PID " + pid + ")";
+                        }
+                    }
+                }
+                catch
+                {
+                }
+                names.Add(name);
+            }
+            return names;
         }
 
         public void Dispose()

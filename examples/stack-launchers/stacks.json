@@ -8,12 +8,14 @@
       {
         "name": "backend",
         "cwd": "D:\\Компания\\BestPortal\\backend",
-        "command": "npm run dev"
+        "command": "npm run dev",
+        "ports": [6345, 6347]
       },
       {
         "name": "frontend",
         "cwd": "D:\\Компания\\BestPortal\\frontend",
-        "command": "npm run dev -- --port 6346"
+        "command": "npm run dev -- --port 6346",
+        "ports": [6346]
       }
     ]
   },
@@ -33,17 +35,20 @@
       {
         "name": "auth",
         "cwd": "D:\\Компания\\Big проект\\best-service",
-        "command": "pnpm run dev:auth"
+        "command": "pnpm run dev:auth",
+        "ports": [3003]
       },
       {
         "name": "printChz",
         "cwd": "D:\\Компания\\Big проект\\best-service",
-        "command": "pnpm run dev:printChz"
+        "command": "pnpm run dev:printChz",
+        "ports": [3001]
       },
       {
         "name": "yandex-market-fbs",
         "cwd": "D:\\Компания\\Big проект\\best-service",
         "command": "pnpm run dev:fbs",
+        "ports": [3010],
         "env": {
           "PORT": "3010"
         }
@@ -51,12 +56,14 @@
       {
         "name": "liteyka",
         "cwd": "D:\\Компания\\Big проект\\best-service",
-        "command": "pnpm run dev:liteyka"
+        "command": "pnpm run dev:liteyka",
+        "ports": [3006]
       },
       {
         "name": "frontend",
         "cwd": "D:\\Компания\\Big проект\\best-service",
         "command": "pnpm run dev:front",
+        "ports": [3005],
         "env": {
           "NEXT_PUBLIC_YM_URL": "http://127.0.0.1:3010"
         }
@@ -72,12 +79,14 @@
       {
         "name": "backend",
         "cwd": "D:\\Компания\\print-honest-sign\\backend",
-        "command": "node server.js"
+        "command": "node server.js",
+        "ports": [6501, 6502]
       },
       {
         "name": "frontend",
         "cwd": "D:\\Компания\\print-honest-sign\\frontend",
-        "command": "node_modules\\.bin\\serve.cmd -s build -l 3000"
+        "command": "node_modules\\.bin\\serve.cmd -s build -l 3000 --no-port-switching",
+        "ports": [3000]
       }
     ]
   },
@@ -90,7 +99,8 @@
       {
         "name": "simple-web",
         "cwd": "C:\\Users\\best_\\Documents\\ChatGPT\\Чтение крипто",
-        "command": ".venv\\Scripts\\python.exe -u -m simple"
+        "command": ".venv\\Scripts\\python.exe -u -m simple",
+        "ports": [8765]
       },
       {
         "name": "telegram-bot",
@@ -109,7 +119,22 @@
       {
         "name": "web",
         "cwd": "D:\\Локальный AI-ассистент Qwen\\learn-harness-app",
-        "command": "node_modules\\.bin\\next.cmd dev --hostname 127.0.0.1 --port 3011"
+        "command": "node_modules\\.bin\\next.cmd dev --hostname 127.0.0.1 --port 3011",
+        "ports": [3011]
+      }
+    ]
+  },
+  "tutor": {
+    "title": "Tutor-Flow — планировщик занятий",
+    "root": "D:\\Tutor",
+    "readyPorts": [5173],
+    "readyTimeoutSec": 40,
+    "tasks": [
+      {
+        "name": "web",
+        "cwd": "D:\\Tutor",
+        "command": "npm run dev -- --host 127.0.0.1 --port 5173 --strictPort",
+        "ports": [5173]
       }
     ]
   }

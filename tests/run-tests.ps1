@@ -10,7 +10,7 @@ New-Item -ItemType Directory -Force -Path $bin | Out-Null
 $exe = Join-Path $bin 'PultTests.exe'
 $sources = @(
     'Models.cs', 'JsonUtil.cs', 'Stores.cs', 'GitChecker.cs',
-    'NativeProcess.cs', 'ProcessTree.cs', 'ProcessManager.cs'
+    'NativeProcess.cs', 'ProcessTree.cs', 'NetworkMonitor.cs', 'ProcessManager.cs', 'WebEndpoint.cs'
 ) | ForEach-Object { Join-Path (Join-Path $root 'src') $_ }
 $sources += Join-Path $tests 'PultTests.cs'
 $argsList = @(
@@ -26,4 +26,10 @@ if ($LASTEXITCODE -ne 0) {
 }
 if ($build) { $build | ForEach-Object { Write-Host $_ } }
 & $exe (Join-Path $tests 'fixtures')
+$code = $LASTEXITCODE
+if ($code -ne 0) { exit $code }
+
+Write-Host ''
+Write-Host 'Launcher integration tests'
+& node (Join-Path $tests 'launcher-tests.js')
 exit $LASTEXITCODE

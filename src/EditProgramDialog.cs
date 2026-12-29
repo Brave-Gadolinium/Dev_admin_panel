@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Drawing;
 using System.IO;
 using System.Windows.Forms;
@@ -16,6 +17,7 @@ namespace Pult
         private readonly RoundedTextBox _folderInput;
         private readonly RoundedTextBox _commandInput;
         private readonly RoundedTextBox _urlInput;
+        private readonly RoundedTextBox _portsInput;
         private readonly RoundedButton _browseFolderButton;
         private readonly RoundedButton _browseFileButton;
         private readonly RoundedButton _saveButton;
@@ -87,12 +89,21 @@ namespace Pult
             Controls.Add(commandHelp);
 
             AddLabel("Адрес веб-интерфейса (необязательно)", 360);
-            _urlInput = MakeInput(LeftPad, 382, ContentWidth, "Например: http://localhost:5000");
+            _urlInput = MakeInput(LeftPad, 382, 370, "Например: http://localhost:5000");
             _urlInput.Inner.AccessibleName = "Адрес веб-интерфейса";
             Controls.Add(_urlInput);
 
+            Label portsLabel = UILabel.Make("Порты (необязательно)", Theme.Semi(9f), Theme.Text);
+            portsLabel.Location = new Point(414, 360);
+            Controls.Add(portsLabel);
+            _portsInput = MakeInput(414, 382, 226, "8765, 8766");
+            _portsInput.Inner.AccessibleName = "Порты программы";
+            _portsInput.TabIndex = 6;
+            _tips.SetToolTip(_portsInput, "Порты через запятую или пробел. Панель покажет, кто их слушает и куда подключена программа.");
+            Controls.Add(_portsInput);
+
             Label urlHelp = UILabel.Make(
-                "Можно оставить пустым — тогда кнопка «Веб-интерфейс» будет неактивна.",
+                "Без адреса кнопка «Веб-интерфейс» неактивна. Порты — через запятую; это подсказка для карточки и проверки конфликтов.",
                 Theme.Regular(8.5f), Theme.Muted);
             urlHelp.Location = new Point(LeftPad + 2, 427);
             Controls.Add(urlHelp);
@@ -106,7 +117,7 @@ namespace Pult
                 swatch.Accent = Theme.Hex(UrlHelper.DefaultAccents[i]);
                 swatch.SetBounds(LeftPad + i * 42, 482, 34, 34);
                 swatch.AccessibleName = "Цвет карточки: " + colorNames[i];
-                swatch.TabIndex = 6 + i;
+                swatch.TabIndex = 7 + i;
                 int selected = i;
                 swatch.Click += delegate { SelectAccent(selected); };
                 _tips.SetToolTip(swatch, colorNames[i]);
@@ -124,7 +135,7 @@ namespace Pult
             _cancelButton.ForeColor = Theme.Text;
             _cancelButton.SetBounds(360, 558, 116, 42);
             _cancelButton.DialogResult = DialogResult.Cancel;
-            _cancelButton.TabIndex = 12;
+            _cancelButton.TabIndex = 13;
             Controls.Add(_cancelButton);
 
             _saveButton = new RoundedButton();
@@ -136,7 +147,7 @@ namespace Pult
             _saveButton.BorderColor = Color.Empty;
             _saveButton.ForeColor = Color.White;
             _saveButton.SetBounds(486, 558, 154, 42);
-            _saveButton.TabIndex = 13;
+            _saveButton.TabIndex = 14;
             _saveButton.Click += delegate { TrySave(); };
             Controls.Add(_saveButton);
 
@@ -153,6 +164,7 @@ namespace Pult
                 _folderInput.Value = existing.Folder;
                 _commandInput.Value = existing.Command;
                 _urlInput.Value = existing.WebUrl;
+                _portsInput.Value = FormatPorts(existing.Ports);
                 _accentIndex = Array.IndexOf(UrlHelper.DefaultAccents, existing.Accent);
                 if (_accentIndex < 0)
                 {
@@ -363,6 +375,29 @@ namespace Pult
                 return;
             }
 
+            string portsRaw = _portsInput.Value.Trim();
+            List<int> ports = new List<int>();
+            if (portsRaw.Length > 0)
+            {
+                string[] tokens = portsRaw.Split(new char[] { ',', ';', ' ', '\t', '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries);
+                foreach (string token in tokens)
+                {
+                    int port;
+                    if (!int.TryParse(token, System.Globalization.NumberStyles.None,
+                        System.Globalization.CultureInfo.InvariantCulture, out port) || port < 1 || port > 65535)
+                    {
+                        ShowValidation("Порты указываются числами от 1 до 65535 через запятую или пробел.\r\nНапример: 8765, 8080", _portsInput);
+                        return;
+                    }
+                    if (!ports.Contains(port)) ports.Add(port);
+                }
+                if (ports.Count > 16)
+                {
+                    ShowValidation("Для одной карточки достаточно не более 16 портов.", _portsInput);
+                    return;
+                }
+            }
+
             ProgramProfile profile = _original != null ? _original.Clone() : new ProgramProfile();
             if (!_editing)
             {
@@ -373,6 +408,7 @@ namespace Pult
             profile.Folder = folder;
             profile.Command = command;
             profile.WebUrl = url;
+            profile.Ports = ports;
             profile.Accent = UrlHelper.DefaultAccents[_accentIndex];
             ResultProfile = profile;
             DialogResult = DialogResult.OK;
@@ -383,6 +419,14 @@ namespace Pult
         {
             MessageBox.Show(this, message, "Проверьте данные", MessageBoxButtons.OK, MessageBoxIcon.Warning);
             focus.FocusInput();
+        }
+
+        private static string FormatPorts(List<int> ports)
+        {
+            if (ports == null || ports.Count == 0) return "";
+            string[] parts = new string[ports.Count];
+            for (int i = 0; i < ports.Count; i++) parts[i] = ports[i].ToString();
+            return string.Join(", ", parts);
         }
 
         protected override void OnKeyDown(KeyEventArgs e)

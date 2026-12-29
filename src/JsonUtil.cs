@@ -67,6 +67,14 @@ namespace Pult
                 sb.Append("      \"command\": ").Append(Escape(p.Command)).Append(",\r\n");
                 sb.Append("      \"workingDirectory\": ").Append(Escape(p.WorkingDirectory)).Append(",\r\n");
                 sb.Append("      \"webUrl\": ").Append(Escape(p.WebUrl)).Append(",\r\n");
+                sb.Append("      \"ports\": [");
+                List<int> ports = p.Ports ?? new List<int>();
+                for (int j = 0; j < ports.Count; j++)
+                {
+                    if (j > 0) sb.Append(", ");
+                    sb.Append(ports[j].ToString(CultureInfo.InvariantCulture));
+                }
+                sb.Append("],\r\n");
                 sb.Append("      \"accent\": ").Append(Escape(p.Accent)).Append("\r\n");
                 sb.Append("    }");
                 if (i < config.Programs.Count - 1)

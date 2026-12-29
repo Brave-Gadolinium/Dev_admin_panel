@@ -3,6 +3,8 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Globalization;
 using System.IO;
+using System.Net;
+using System.Net.Sockets;
 using System.Text;
 using System.Threading;
 using Pult;
@@ -55,6 +57,9 @@ namespace PultTests
             Run("Process: non-zero exit becomes an error; zero exit becomes stopped", TestExitCodes);
             Run("Process: repeated start is rejected without spawning a duplicate", TestDuplicateStart);
             Run("Process: missing folder is rejected", TestMissingFolder);
+            Run("Web: foreign local listener is detected on IPv4 and IPv6", TestWebForeignEndpoint);
+            Run("Web: own listener is recognized, other card is reported as foreign", TestWebOwnEndpoint);
+            Run("Network: external and service connections are shown before local ephemeral ones", TestNetworkDisplayOrder);
 
             Console.WriteLine();
             Console.WriteLine("RESULT: passed=" + _passed + " failed=" + _failed);
@@ -578,6 +583,155 @@ namespace PultTests
             {
                 manager.Dispose();
             }
+        }
+
+        private static int ReserveFreePort(bool ipv6)
+        {
+            TcpListener probe = new TcpListener(ipv6 ? IPAddress.IPv6Loopback : IPAddress.Loopback, 0);
+            probe.Start();
+            int port = ((IPEndPoint)probe.LocalEndpoint).Port;
+            probe.Stop();
+            return port;
+        }
+
+        private static string ListenerCommand(string host, int port)
+        {
+            string listener = Path.Combine(_fixtures, "listener.py");
+            return Quote(_python) + " " + Quote(listener) + " " + host + " " +
+                port.ToString(CultureInfo.InvariantCulture);
+        }
+
+        private static void TestWebForeignEndpoint()
+        {
+            string data = NewDir("web-foreign-data");
+            ProcessManager manager = new ProcessManager(data);
+            try
+            {
+                foreach (bool ipv6 in new bool[] { false, true })
+                {
+                    if (ipv6 && !Socket.OSSupportsIPv6) continue;
+                    TcpListener foreign = new TcpListener(ipv6 ? IPAddress.IPv6Loopback : IPAddress.Loopback, 0);
+                    foreign.Start();
+                    try
+                    {
+                        int port = ((IPEndPoint)foreign.LocalEndpoint).Port;
+                        int currentPid = Process.GetCurrentProcess().Id;
+                        List<int> pids = TcpPortInspector.GetListeningProcessIds(port);
+                        Assert(pids.Contains(currentPid),
+                            "port " + port + " should belong to test process " + currentPid + ", got [" +
+                            string.Join(",", pids.ToArray()) + "]");
+                        WebEndpointInfo info = manager.InspectWebEndpoint("web-foreign", port);
+                        Assert(info.State == WebEndpointState.Foreign,
+                            "listener of test process must be Foreign, got " + info.State + " for port " + port);
+                        Assert(info.OwnerPids.Contains(currentPid), "foreign listener PID should be reported");
+                        Assert(info.OwnerPids.Count > 0 && info.OwnerNames.Count == info.OwnerPids.Count,
+                            "each listener PID should have a diagnostic name");
+                        Assert(info.OtherProgramId.Length == 0, "unmanaged listener should not be attributed to a card");
+                    }
+                    finally
+                    {
+                        foreign.Stop();
+                    }
+                }
+            }
+            finally
+            {
+                manager.Dispose();
+            }
+        }
+
+        private static void TestWebOwnEndpoint()
+        {
+            string data = NewDir("web-own-data");
+            string project = NewDir("web-own-project");
+            ProcessManager manager = new ProcessManager(data);
+            int ipv4Port = ReserveFreePort(false);
+            int ipv6Port = Socket.OSSupportsIPv6 ? ReserveFreePort(true) : 0;
+            ProgramProfile own = MakeWorkerProfile("web-own", project, ListenerCommand("127.0.0.1", ipv4Port));
+            ProgramProfile other = null;
+            try
+            {
+                OperationResult started = manager.Start(own);
+                Assert(started.Success, "own listener should start: " + started.Message);
+                WebEndpointInfo ownInfo = null;
+                Assert(WaitFor(delegate
+                {
+                    ownInfo = manager.InspectWebEndpoint(own.Id, ipv4Port);
+                    return ownInfo.State == WebEndpointState.Own;
+                }, 6000), "listener started by this card must be Own, got " + ownInfo.State + " " + LogText(manager, own.Id));
+                Assert(ownInfo.OwnerNames.Count > 0 && ownInfo.OwnerNames[0].IndexOf("python", StringComparison.OrdinalIgnoreCase) >= 0,
+                    "own listener should be identified as python: " + string.Join(", ", ownInfo.OwnerNames.ToArray()));
+
+                if (ipv6Port > 0)
+                {
+                    other = MakeWorkerProfile("web-other-ipv6", project, ListenerCommand("::1", ipv6Port));
+                    OperationResult second = manager.Start(other);
+                    Assert(second.Success, "IPv6 listener should start: " + second.Message);
+                    WebEndpointInfo otherInfo = null;
+                    Assert(WaitFor(delegate
+                    {
+                        otherInfo = manager.InspectWebEndpoint(other.Id, ipv6Port);
+                        return otherInfo.State == WebEndpointState.Own;
+                    }, 6000), "IPv6 listener started by second card must be Own, got " + otherInfo.State + " " + LogText(manager, other.Id));
+
+                    WebEndpointInfo cross = manager.InspectWebEndpoint(own.Id, ipv6Port);
+                    Assert(cross.State == WebEndpointState.Foreign, "port of another card must be Foreign, got " + cross.State);
+                    Assert(string.Equals(cross.OtherProgramId, other.Id, StringComparison.OrdinalIgnoreCase),
+                        "foreign port should be attributed to the second card, got [" + cross.OtherProgramId + "]");
+                }
+            }
+            finally
+            {
+                try { manager.Stop(own.Id); } catch { }
+                if (other != null)
+                {
+                    try { manager.Stop(other.Id); } catch { }
+                }
+                manager.Dispose();
+            }
+            Assert(WaitFor(delegate { return new ProcessManager(data).InspectWebEndpoint(own.Id, ipv4Port).State != WebEndpointState.Own; }, 3000),
+                "stopped card must not own its old port");
+        }
+
+        private static NetworkSocketInfo TestSocket(string remoteAddress, int remotePort, bool inbound)
+        {
+            NetworkSocketInfo socket = new NetworkSocketInfo();
+            socket.RemoteAddress = remoteAddress;
+            socket.RemotePort = remotePort;
+            socket.Inbound = inbound;
+            socket.State = 5;
+            return socket;
+        }
+
+        private static void TestNetworkDisplayOrder()
+        {
+            NetworkSocketInfo telegram = TestSocket("149.154.167.220", 443, false);
+            NetworkSocketInfo mysql = TestSocket("127.0.0.1", 3306, false);
+            NetworkSocketInfo localEphemeral = TestSocket("127.0.0.1", 49459, false);
+            NetworkSocketInfo localIPv6 = TestSocket("::1", 3306, false);
+            NetworkSocketInfo externalInbound = TestSocket("203.0.113.7", 51515, true);
+            NetworkSocketInfo localInbound = TestSocket("127.0.0.1", 5057, true);
+            List<NetworkSocketInfo> sockets = new List<NetworkSocketInfo>();
+            sockets.AddRange(new NetworkSocketInfo[] { localInbound, localEphemeral, mysql, externalInbound, telegram, localIPv6 });
+            sockets.Sort(NetworkSocketInfo.CompareForDisplay);
+
+            Assert(ReferenceEquals(sockets[0], telegram),
+                "primary outbound connection should be the external HTTPS endpoint, got " + sockets[0].RemoteEndpoint);
+            Assert(ReferenceEquals(sockets[1], mysql) && ReferenceEquals(sockets[2], localIPv6),
+                "local service endpoints should follow external ones and precede ephemeral connections");
+            Assert(ReferenceEquals(sockets[3], localEphemeral),
+                "ephemeral local connection should be the last outbound one");
+            Assert(ReferenceEquals(sockets[4], externalInbound) && ReferenceEquals(sockets[5], localInbound),
+                "inbound connections should follow outbound ones and prefer non-loopback clients");
+
+            sockets.Reverse();
+            sockets.Sort(NetworkSocketInfo.CompareForDisplay);
+            Assert(ReferenceEquals(sockets[0], telegram) && ReferenceEquals(sockets[5], localInbound),
+                "display ordering must not depend on the original table row order");
+            Assert(NetworkSocketInfo.CompareForDisplay(null, null) == 0 &&
+                NetworkSocketInfo.CompareForDisplay(null, telegram) > 0 &&
+                NetworkSocketInfo.CompareForDisplay(telegram, null) < 0,
+                "null sockets must sort last without throwing");
         }
     }
 }

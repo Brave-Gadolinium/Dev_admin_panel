@@ -15,6 +15,8 @@ namespace Pult
         public string Command { get; set; }
         public string WorkingDirectory { get; set; }
         public string WebUrl { get; set; }
+        /// <summary>Порты, которые программа обычно слушает (для карточки и проверки конфликтов).</summary>
+        public List<int> Ports { get; set; }
         public string Accent { get; set; }
 
         public ProgramProfile()
@@ -25,6 +27,7 @@ namespace Pult
             Command = "";
             WorkingDirectory = "";
             WebUrl = "";
+            Ports = new List<int>();
             Accent = "";
         }
 
@@ -37,6 +40,7 @@ namespace Pult
             copy.Command = Command;
             copy.WorkingDirectory = WorkingDirectory;
             copy.WebUrl = WebUrl;
+            copy.Ports = new List<int>(Ports ?? new List<int>());
             copy.Accent = Accent;
             return copy;
         }

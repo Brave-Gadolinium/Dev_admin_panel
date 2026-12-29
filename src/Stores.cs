@@ -106,6 +106,18 @@ namespace Pult
                 p.WorkingDirectory = CleanPath(p.WorkingDirectory);
                 string normalizedUrl = UrlHelper.NormalizeWebUrl(p.WebUrl);
                 p.WebUrl = normalizedUrl ?? "";
+                List<int> cleanPorts = new List<int>();
+                if (p.Ports != null)
+                {
+                    foreach (int port in p.Ports)
+                    {
+                        if (port >= 1 && port <= 65535 && !cleanPorts.Contains(port))
+                        {
+                            cleanPorts.Add(port);
+                        }
+                    }
+                }
+                p.Ports = cleanPorts;
                 if (!UrlHelper.IsAccent(p.Accent))
                 {
                     p.Accent = UrlHelper.DefaultAccents[0];
